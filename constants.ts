@@ -1,0 +1,68 @@
+
+export const AVAILABLE_VOICES = [
+  { name: 'Puck', gender: 'Male' },
+  { name: 'Charon', gender: 'Male' },
+  { name: 'Kore', gender: 'Female' },
+  { name: 'Fenrir', gender: 'Male' },
+  { name: 'Zephyr', gender: 'Female' },
+  { name: 'Aoede', gender: 'Female' },
+];
+
+export const MOCK_SCRIPT = `Narrator: Welcome to Subloft Studio.
+Alice: Have you seen this new tool by Rabo?
+Bob: Yes, the editing features are professional grade.
+Alice: I can even export my projects and backup my data.
+Narrator: And thus, their creative journey begins.`;
+
+export const STOCK_MUSIC = [
+  { name: 'Lo-Fi Chill', url: 'https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3' },
+  { name: 'Upbeat Pop', url: 'https://cdn.pixabay.com/download/audio/2022/01/18/audio_d0a13f69d2.mp3' },
+  { name: 'Cinematic', url: 'https://cdn.pixabay.com/download/audio/2022/03/24/audio_03d6e35553.mp3' },
+  { name: 'Ambient', url: 'https://cdn.pixabay.com/download/audio/2022/10/25/audio_55a29cc885.mp3' }
+];
+
+export const STOCK_IMAGES = [
+  { name: 'City Sunset', url: 'https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?auto=format&fit=crop&w=800&q=80' },
+  { name: 'Tech Office', url: 'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&w=800&q=80' },
+  { name: 'Nature Calm', url: 'https://images.unsplash.com/photo-1501854140884-074bf6f2816d?auto=format&fit=crop&w=800&q=80' },
+  { name: 'Abstract Art', url: 'https://images.unsplash.com/photo-1541701494587-cb58502866ab?auto=format&fit=crop&w=800&q=80' }
+];
+
+export const BROLL_COLORS = [
+  '#EF4444', '#F97316', '#F59E0B', '#10B981', '#3B82F6', '#6366F1', '#8B5CF6', '#EC4899'
+];
+
+export const TRANSLATIONS = {
+  en: {
+    previewText: "Hello World",
+    login: { title: 'Subloft Studio', subtitle: 'Professional AI Video Suite', label: 'Workspace ID / Username', placeholder: 'Enter your username...', button: 'Enter Studio', footer: 'Secure Workspace • Local Storage Encrypted', settings: 'Settings' },
+    alerts: { deleteConfirm: 'Are you sure you want to delete this project?', deleteProject: 'Delete Project', genFailed: 'Generation failed. Check API Key.', resourcesNotReady: 'Resources not ready.', loadFailed: 'Failed to load project data.', shortScript: 'Please write a longer script first.', noMusic: 'Network error or invalid music file.', cancel: 'Cancel' },
+    player: { loadingVideo: 'Loading Video...', loadingVisual: 'Loading Visual...' },
+    dashboard: { title: 'My Projects', createNew: 'Create New Project', lastEdited: 'Last edited', delete: 'Delete', untitled: 'Untitled Project', logout: 'Log Out', workspace: 'WORKSPACE', backup: 'Backup (Export JSON)', restore: 'Restore (Import JSON)', shortcuts: 'Shortcuts' },
+    nav: { script: 'Script', editor: 'Editor', export: 'Export' },
+    header: { generate: 'Generate Speech', regenerate: 'Regenerate Audio', settings: 'Settings', back: 'Back', projectName: 'Project Name' },
+    timeline: { tracks: { broll: "B-Roll / Overlays", brollLayer: "Layer", bg: "Background", fg: "Overlay", voice: "Voice (Main)", music: "Background Music Track (Click to Edit)", noMusic: "No Background Music" }, tools: { undo: "Undo", redo: "Redo", delete: "Delete", broll: "B-Roll", text: "Add Text", auto: "Auto-Match", snap: "Snap" } },
+    script: { inputTitle: 'Script Input', formatHint: 'Format: "Name: Text"', castTitle: 'Cast & Voices', addSpeaker: 'Add Speaker', noSpeakers: 'No speakers defined.', quickInsert: 'Click to insert speaker:', addSpeakerHint: 'Add speakers to see quick tags', visualizationHint: 'Script visualization will appear here...', pending: 'Pending', placeholder: "Narrator: Once upon a time...", smartSplitTitle: "Smart Split Preview", smartSplitSub: "Auto-segments long text", voiceTypes: { preset: "Preset", custom: "Custom" }, cloning: { noSample: "No sample loaded", upload: "Upload", record: "Record", stop: "Stop", warning: "Note: Sample will be used as reference." } },
+    editor: { style: 'Subtitle Style', canvas: 'Canvas Format', properties: 'Properties', mixer: 'Audio Mixer', selectItem: 'Select an item to edit', uploadImage: "Upload Image", uploadMusic: "Upload Custom Music", splitLine: "Split Line", regenerate: "Regenerate", props: { label: "Label", color: "Color", source: "Image/Video Source", text: "Subtitle Text", mixer: "Audio Mixer", voiceVol: "Voice Volume", musicVol: "Music Volume", bgTrack: "Background Track", noMusic: "No Music", custom: "Custom Track", opacity: "Opacity", fadeIn: "Fade In (s)", fadeOut: "Fade Out (s)", transform: "Transform", posX: "Pos X", posY: "Pos Y", scale: "Scale", rotate: "Rotation", reset: "Reset", ducking: "Auto Ducking", textContent: "Text Content", fontSize: "Font Size", fontColor: "Text Color", bgColor: "Bg Color", bgOpacity: "Bg Opacity" }, placeholders: { url: "https://... or upload above" } },
+    subtitleStyles: { 'SIMPLE': 'Simple', 'FULL_SCREEN': 'Full Screen', 'FIXED_BOTTOM': 'Fixed Bottom', 'SPLIT': 'Split Screen', 'KINETIC': 'Kinetic', 'VIRAL': 'Viral', 'SKETCH': 'Sketch', 'STORYBOARD': 'Storyboard', 'KNOWLEDGE': 'Knowledge', 'EMOTION': 'Emotion', 'NEWS': 'News', 'INTERACTION': 'Interaction' },
+    export: { ready: 'Ready to Export', readySub: 'Your project is ready to render.', video: 'MP4 Video', audio: 'Audio Only', download: 'Download File', exporting: 'Rendering...', complete: 'Export Complete!', status: { rendering: "Rendering Video...", complete: "Export Complete!", failed: "Export failed" } },
+    settings: { title: 'Settings', language: 'Language', theme: 'Theme', engine: 'AI Engine', gemini: 'Google Gemini (Official)', custom: 'Custom API (OpenAI/Index)', apiKey: 'API Key', baseUrl: 'Base URL', close: 'Close' },
+    shortcuts: { title: "Keyboard Shortcuts", playPause: "Play / Pause", delete: "Delete Selected", undo: "Undo", redo: "Redo", seek: "Seek Backward / Forward" }
+  },
+  zh: {
+    previewText: "你好世界",
+    login: { title: 'Subloft 工作室', subtitle: '专业 AI 视频创作套件', label: '工作区 ID / 用户名', placeholder: '输入您的用户名...', button: '进入工作室', footer: '安全工作区 • 本地存储已加密', settings: '设置' },
+    alerts: { deleteConfirm: '您确定要删除此项目吗？', deleteProject: '删除项目', genFailed: '生成失败。请检查 API Key。', resourcesNotReady: '资源未准备好。', loadFailed: '加载项目数据失败。', shortScript: '请先输入更多剧本内容。', noMusic: '网络错误或无效的音乐文件。', cancel: '取消' },
+    player: { loadingVideo: '视频加载中...', loadingVisual: '画面加载中...' },
+    dashboard: { title: '我的项目', createNew: '新建项目', lastEdited: '最后编辑', delete: '删除', untitled: '未命名项目', logout: '退出登录', workspace: '工作区', backup: '备份项目 (导出 JSON)', restore: '恢复项目 (导入 JSON)', shortcuts: '快捷键' },
+    nav: { script: '剧本', editor: '剪辑', export: '导出' },
+    header: { generate: '生成语音', regenerate: '重新生成', settings: '设置', back: '返回', projectName: '项目名称' },
+    timeline: { tracks: { broll: "特效 / 贴纸轨道", brollLayer: "图层", bg: "背景层", fg: "覆盖层", voice: "人声轨道 (主)", music: "背景音乐轨道 (点击编辑)", noMusic: "无背景音乐" }, tools: { undo: "撤销", redo: "重做", delete: "删除", broll: "添加画面", text: "添加文字", auto: "自动匹配", snap: "磁吸对齐" } },
+    script: { inputTitle: '剧本输入', formatHint: '格式: "名字: 内容"', castTitle: '角色与配音', addSpeaker: '添加角色', noSpeakers: '暂无角色。', quickInsert: '点击插入角色:', addSpeakerHint: '添加角色以显示快速标签', visualizationHint: '剧本可视化将显示在这里...', pending: '等待生成', placeholder: "旁白: 很久很久以前...", smartSplitTitle: "智能分段预览", smartSplitSub: "自动分割长文本", voiceTypes: { preset: "预设", custom: "自定义" }, cloning: { noSample: "未加载样本", upload: "上传", record: "录音", stop: "停止", warning: "注意: 样本仅供参考。" } },
+    editor: { style: '字幕样式', canvas: '画布比例', properties: '属性', mixer: '音频混音', selectItem: '选择一个对象进行编辑', uploadImage: "上传图片", uploadMusic: "上传自定义音乐", splitLine: "拆分行", regenerate: "重新生成", props: { label: "标签", color: "颜色", source: "图片/视频来源", text: "字幕文本", mixer: "音频混音器", voiceVol: "人声音量", musicVol: "音乐音量", bgTrack: "背景音乐", noMusic: "无音乐", custom: "自定义音乐", opacity: "不透明度", fadeIn: "淡入 (秒)", fadeOut: "淡出 (秒)", transform: "变换", posX: "位置 X", posY: "位置 Y", scale: "缩放", rotate: "旋转", reset: "重置", ducking: "自动闪避", textContent: "文字内容", fontSize: "字体大小", fontColor: "文字颜色", bgColor: "背景颜色", bgOpacity: "背景透明度" }, placeholders: { url: "https://... 或点击上方上传" } },
+    subtitleStyles: { 'SIMPLE': '基础', 'FULL_SCREEN': '全屏', 'FIXED_BOTTOM': '底部固定', 'SPLIT': '分屏', 'KINETIC': '动效', 'VIRAL': '爆款', 'SKETCH': '手绘', 'STORYBOARD': '故事板', 'KNOWLEDGE': '知识', 'EMOTION': '情感', 'NEWS': '新闻', 'INTERACTION': '互动' },
+    export: { ready: '准备导出', readySub: '您的项目已准备好渲染。', video: 'MP4 视频', audio: '仅音频', download: '下载文件', exporting: '渲染中...', complete: '导出完成!', status: { rendering: "视频渲染中...", complete: "导出完成!", failed: "导出失败" } },
+    settings: { title: '设置', language: '语言', theme: '主题', engine: 'AI 引擎', gemini: 'Google Gemini (官方)', custom: '自定义 API (OpenAI/Index)', apiKey: 'API 密钥', baseUrl: '接口地址 (Base URL)', close: '关闭' },
+    shortcuts: { title: "键盘快捷键", playPause: "播放 / 暂停", delete: "删除选中项", undo: "撤销", redo: "重做", seek: "快退 / 快进" }
+  }
+};

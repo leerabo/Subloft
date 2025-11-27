@@ -1,0 +1,7 @@
+{
+  "name": "Subloft Studio",
+  "description": "A professional AI-powered text-to-speech video creation suite. Convert scripts to multi-voice audio, edit timelines, and export viral-ready videos with dynamic subtitles.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
