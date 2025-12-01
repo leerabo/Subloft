@@ -1,4 +1,5 @@
 
+
 export const AVAILABLE_VOICES = [
   { name: 'Puck', gender: 'Male' },
   { name: 'Charon', gender: 'Male' },
@@ -6,6 +7,19 @@ export const AVAILABLE_VOICES = [
   { name: 'Fenrir', gender: 'Male' },
   { name: 'Zephyr', gender: 'Female' },
   { name: 'Aoede', gender: 'Female' },
+];
+
+export const VOICE_STYLES = [
+  { value: '', label: 'Default', labelZh: '默认' },
+  { value: 'Happy', label: 'Happy', labelZh: '开心' },
+  { value: 'Sad', label: 'Sad', labelZh: '悲伤' },
+  { value: 'Excited', label: 'Excited', labelZh: '兴奋' },
+  { value: 'Serious', label: 'Serious', labelZh: '严肃' },
+  { value: 'Angry', label: 'Angry', labelZh: '愤怒' },
+  { value: 'Whispering', label: 'Whispering', labelZh: '耳语' },
+  { value: 'Friendly', label: 'Friendly', labelZh: '友好' },
+  { value: 'Terrified', label: 'Terrified', labelZh: '恐惧' },
+  { value: 'Professional', label: 'Professional', labelZh: '专业' },
 ];
 
 export const MOCK_SCRIPT = `Narrator: Welcome to Subloft Studio.
@@ -41,9 +55,9 @@ export const TRANSLATIONS = {
     dashboard: { title: 'My Projects', createNew: 'Create New Project', lastEdited: 'Last edited', delete: 'Delete', untitled: 'Untitled Project', logout: 'Log Out', workspace: 'WORKSPACE', backup: 'Backup (Export JSON)', restore: 'Restore (Import JSON)', shortcuts: 'Shortcuts' },
     nav: { script: 'Script', editor: 'Editor', export: 'Export' },
     header: { generate: 'Generate Speech', regenerate: 'Regenerate Audio', settings: 'Settings', back: 'Back', projectName: 'Project Name' },
-    timeline: { tracks: { broll: "B-Roll / Overlays", brollLayer: "Layer", bg: "Background", fg: "Overlay", voice: "Voice (Main)", music: "Background Music Track (Click to Edit)", noMusic: "No Background Music" }, tools: { undo: "Undo", redo: "Redo", delete: "Delete", broll: "B-Roll", text: "Add Text", auto: "Auto-Match", snap: "Snap" } },
-    script: { inputTitle: 'Script Input', formatHint: 'Format: "Name: Text"', castTitle: 'Cast & Voices', addSpeaker: 'Add Speaker', noSpeakers: 'No speakers defined.', quickInsert: 'Click to insert speaker:', addSpeakerHint: 'Add speakers to see quick tags', visualizationHint: 'Script visualization will appear here...', pending: 'Pending', placeholder: "Narrator: Once upon a time...", smartSplitTitle: "Smart Split Preview", smartSplitSub: "Auto-segments long text", voiceTypes: { preset: "Preset", custom: "Custom" }, cloning: { noSample: "No sample loaded", upload: "Upload", record: "Record", stop: "Stop", warning: "Note: Sample will be used as reference." } },
-    editor: { style: 'Subtitle Style', canvas: 'Canvas Format', properties: 'Properties', mixer: 'Audio Mixer', selectItem: 'Select an item to edit', uploadImage: "Upload Image", uploadMusic: "Upload Custom Music", splitLine: "Split Line", regenerate: "Regenerate", props: { label: "Label", color: "Color", source: "Image/Video Source", text: "Subtitle Text", mixer: "Audio Mixer", voiceVol: "Voice Volume", musicVol: "Music Volume", bgTrack: "Background Track", noMusic: "No Music", custom: "Custom Track", opacity: "Opacity", fadeIn: "Fade In (s)", fadeOut: "Fade Out (s)", transform: "Transform", posX: "Pos X", posY: "Pos Y", scale: "Scale", rotate: "Rotation", reset: "Reset", ducking: "Auto Ducking", textContent: "Text Content", fontSize: "Font Size", fontColor: "Text Color", bgColor: "Bg Color", bgOpacity: "Bg Opacity" }, placeholders: { url: "https://... or upload above" } },
+    timeline: { tracks: { broll: "B-Roll / Overlays", brollLayer: "Layer", bg: "Background", fg: "Overlay", voice: "Voice (Main)", music: "Background Music (Click to Edit)", noMusic: "No Background Music", musicLabel: "Music" }, tools: { undo: "Undo", redo: "Redo", delete: "Delete", broll: "B-Roll", text: "Add Text", auto: "Auto-Match", snap: "Snap" } },
+    script: { inputTitle: 'Script Input', formatHint: 'Format: "Name: Text"', castTitle: 'Cast & Voices', addSpeaker: 'Add Speaker', noSpeakers: 'No speakers defined.', quickInsert: 'Click to insert speaker:', addSpeakerHint: 'Add speakers to see quick tags', visualizationHint: 'Script visualization will appear here...', pending: 'Pending', placeholder: "Narrator: Once upon a time...", smartSplitTitle: "Smart Split Preview", smartSplitSub: "Auto-segments long text", voiceTypes: { preset: "Preset", custom: "Custom" }, cloning: { noSample: "No sample loaded", upload: "Upload", record: "Record", stop: "Stop", warning: "Note: Sample will be used as reference." }, settings: { speed: "Speed", style: "Tone", stylePlaceholder: "e.g. Happy, Serious" } },
+    editor: { style: 'Subtitle Style', canvas: 'Canvas Format', properties: 'Properties', mixer: 'Audio Mixer', selectItem: 'Select an item to edit', uploadImage: "Upload Image", uploadMusic: "Upload Custom Music", splitLine: "Split Line", regenerate: "Regenerate", extendDuration: "Extend to End", props: { label: "Label", color: "Color", source: "Image/Video Source", text: "Subtitle Text", mixer: "Audio Mixer", voiceVol: "Voice Volume", musicVol: "Music Volume", bgTrack: "Background Track", noMusic: "No Music", custom: "Custom Track", opacity: "Opacity", fadeIn: "Fade In (s)", fadeOut: "Fade Out (s)", transform: "Transform", posX: "Pos X", posY: "Pos Y", scale: "Scale", rotate: "Rotation", reset: "Reset", ducking: "Auto Ducking", textContent: "Text Content", fontSize: "Font Size", fontColor: "Text Color", bgColor: "Bg Color", bgOpacity: "Bg Opacity" }, placeholders: { url: "https://... or upload above" } },
     subtitleStyles: { 'SIMPLE': 'Simple', 'FULL_SCREEN': 'Full Screen', 'FIXED_BOTTOM': 'Fixed Bottom', 'SPLIT': 'Split Screen', 'KINETIC': 'Kinetic', 'VIRAL': 'Viral', 'SKETCH': 'Sketch', 'STORYBOARD': 'Storyboard', 'KNOWLEDGE': 'Knowledge', 'EMOTION': 'Emotion', 'NEWS': 'News', 'INTERACTION': 'Interaction' },
     export: { ready: 'Ready to Export', readySub: 'Your project is ready to render.', video: 'MP4 Video', audio: 'Audio Only', download: 'Download File', exporting: 'Rendering...', complete: 'Export Complete!', status: { rendering: "Rendering Video...", complete: "Export Complete!", failed: "Export failed" } },
     settings: { title: 'Settings', language: 'Language', theme: 'Theme', engine: 'AI Engine', gemini: 'Google Gemini (Official)', custom: 'Custom API (OpenAI/Index)', apiKey: 'API Key', baseUrl: 'Base URL', close: 'Close' },
@@ -57,9 +71,9 @@ export const TRANSLATIONS = {
     dashboard: { title: '我的项目', createNew: '新建项目', lastEdited: '最后编辑', delete: '删除', untitled: '未命名项目', logout: '退出登录', workspace: '工作区', backup: '备份项目 (导出 JSON)', restore: '恢复项目 (导入 JSON)', shortcuts: '快捷键' },
     nav: { script: '剧本', editor: '剪辑', export: '导出' },
     header: { generate: '生成语音', regenerate: '重新生成', settings: '设置', back: '返回', projectName: '项目名称' },
-    timeline: { tracks: { broll: "特效 / 贴纸轨道", brollLayer: "图层", bg: "背景层", fg: "覆盖层", voice: "人声轨道 (主)", music: "背景音乐轨道 (点击编辑)", noMusic: "无背景音乐" }, tools: { undo: "撤销", redo: "重做", delete: "删除", broll: "添加画面", text: "添加文字", auto: "自动匹配", snap: "磁吸对齐" } },
-    script: { inputTitle: '剧本输入', formatHint: '格式: "名字: 内容"', castTitle: '角色与配音', addSpeaker: '添加角色', noSpeakers: '暂无角色。', quickInsert: '点击插入角色:', addSpeakerHint: '添加角色以显示快速标签', visualizationHint: '剧本可视化将显示在这里...', pending: '等待生成', placeholder: "旁白: 很久很久以前...", smartSplitTitle: "智能分段预览", smartSplitSub: "自动分割长文本", voiceTypes: { preset: "预设", custom: "自定义" }, cloning: { noSample: "未加载样本", upload: "上传", record: "录音", stop: "停止", warning: "注意: 样本仅供参考。" } },
-    editor: { style: '字幕样式', canvas: '画布比例', properties: '属性', mixer: '音频混音', selectItem: '选择一个对象进行编辑', uploadImage: "上传图片", uploadMusic: "上传自定义音乐", splitLine: "拆分行", regenerate: "重新生成", props: { label: "标签", color: "颜色", source: "图片/视频来源", text: "字幕文本", mixer: "音频混音器", voiceVol: "人声音量", musicVol: "音乐音量", bgTrack: "背景音乐", noMusic: "无音乐", custom: "自定义音乐", opacity: "不透明度", fadeIn: "淡入 (秒)", fadeOut: "淡出 (秒)", transform: "变换", posX: "位置 X", posY: "位置 Y", scale: "缩放", rotate: "旋转", reset: "重置", ducking: "自动闪避", textContent: "文字内容", fontSize: "字体大小", fontColor: "文字颜色", bgColor: "背景颜色", bgOpacity: "背景透明度" }, placeholders: { url: "https://... 或点击上方上传" } },
+    timeline: { tracks: { broll: "特效 / 贴纸轨道", brollLayer: "图层", bg: "背景层", fg: "覆盖层", voice: "人声轨道 (主)", music: "背景音乐轨道 (点击编辑)", noMusic: "无背景音乐", musicLabel: "背景音乐" }, tools: { undo: "撤销", redo: "重做", delete: "删除", broll: "添加画面", text: "添加文字", auto: "自动匹配", snap: "磁吸对齐" } },
+    script: { inputTitle: '剧本输入', formatHint: '格式: "名字: 内容"', castTitle: '角色与配音', addSpeaker: '添加角色', noSpeakers: '暂无角色。', quickInsert: '点击插入角色:', addSpeakerHint: '添加角色以显示快速标签', visualizationHint: '剧本可视化将显示在这里...', pending: '等待生成', placeholder: "旁白: 很久很久以前...", smartSplitTitle: "智能分段预览", smartSplitSub: "自动分割长文本", voiceTypes: { preset: "预设", custom: "自定义" }, cloning: { noSample: "未加载样本", upload: "上传", record: "录音", stop: "停止", warning: "注意: 样本仅供参考。" }, settings: { speed: "语速", style: "语气", stylePlaceholder: "例如: 开心, 严肃" } },
+    editor: { style: '字幕样式', canvas: '画布比例', properties: '属性', mixer: '音频混音', selectItem: '选择一个对象进行编辑', uploadImage: "上传图片", uploadMusic: "上传自定义音乐", splitLine: "拆分行", regenerate: "重新生成", extendDuration: "拉伸至结尾", props: { label: "标签", color: "颜色", source: "图片/视频来源", text: "字幕文本", mixer: "音频混音器", voiceVol: "人声音量", musicVol: "音乐音量", bgTrack: "背景音乐", noMusic: "无音乐", custom: "自定义音乐", opacity: "不透明度", fadeIn: "淡入 (秒)", fadeOut: "淡出 (秒)", transform: "变换", posX: "位置 X", posY: "位置 Y", scale: "缩放", rotate: "旋转", reset: "重置", ducking: "自动闪避", textContent: "文字内容", fontSize: "字体大小", fontColor: "文字颜色", bgColor: "背景颜色", bgOpacity: "背景透明度" }, placeholders: { url: "https://... 或点击上方上传" } },
     subtitleStyles: { 'SIMPLE': '基础', 'FULL_SCREEN': '全屏', 'FIXED_BOTTOM': '底部固定', 'SPLIT': '分屏', 'KINETIC': '动效', 'VIRAL': '爆款', 'SKETCH': '手绘', 'STORYBOARD': '故事板', 'KNOWLEDGE': '知识', 'EMOTION': '情感', 'NEWS': '新闻', 'INTERACTION': '互动' },
     export: { ready: '准备导出', readySub: '您的项目已准备好渲染。', video: 'MP4 视频', audio: '仅音频', download: '下载文件', exporting: '渲染中...', complete: '导出完成!', status: { rendering: "视频渲染中...", complete: "导出完成!", failed: "导出失败" } },
     settings: { title: '设置', language: '语言', theme: '主题', engine: 'AI 引擎', gemini: 'Google Gemini (官方)', custom: '自定义 API (OpenAI/Index)', apiKey: 'API 密钥', baseUrl: '接口地址 (Base URL)', close: '关闭' },

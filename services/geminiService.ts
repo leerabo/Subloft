@@ -1,4 +1,5 @@
 
+
 import { GoogleGenAI, Modality } from "@google/genai";
 import { Speaker, ScriptLine, GlobalSettings } from "../types";
 import { storageService } from "./storageService";
@@ -84,36 +85,75 @@ async function generateCustomTTS(text: string, voice: string, settings: GlobalSe
     } catch (e) { return null; }
 }
 
-// Generate Audio returning Blob
+// Generate Audio returning Blob with Retry Logic
 export async function generateLineAudio(
     line: ScriptLine, 
     speaker: Speaker,
     settings: GlobalSettings
 ): Promise<Blob | null> {
-    if (settings.engine === 'custom') {
-        return generateCustomTTS(line.text, speaker.voice.voiceName, settings);
+    const maxRetries = 3;
+    let lastError;
+
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+        try {
+            if (settings.engine === 'custom') {
+                return await generateCustomTTS(line.text, speaker.voice.voiceName, settings);
+            }
+
+            const apiKey = settings.geminiApiKey || process.env.API_KEY;
+            if (!apiKey) throw new Error("API Key missing");
+            
+            const ai = new GoogleGenAI({ apiKey });
+            let voiceName = speaker.voiceType === 'custom' ? 'Zephyr' : speaker.voice.voiceName;
+            
+            // --- Prompt Modifier for Style and Speed ---
+            let promptText = line.text.trim();
+            // Sanitize text
+            promptText = promptText.replace(/[\x00-\x1F\x7F-\x9F]/g, ""); 
+            
+            const modifiers = [];
+            
+            // 1. Style/Tone
+            if (speaker.style && speaker.style.trim().length > 0) {
+                modifiers.push(`in a ${speaker.style} tone`);
+            }
+            
+            // 2. Speed (Approximation via prompt)
+            if (speaker.speed && speaker.speed !== 1.0) {
+                if (speaker.speed <= 0.6) modifiers.push("speaking very slowly");
+                else if (speaker.speed <= 0.8) modifiers.push("speaking slowly");
+                else if (speaker.speed >= 1.5) modifiers.push("speaking very quickly");
+                else if (speaker.speed >= 1.2) modifiers.push("speaking quickly");
+            }
+            
+            if (modifiers.length > 0) {
+                promptText = `Say ${modifiers.join(' and ')}: ${promptText}`;
+            }
+            // ------------------------------------------
+
+            const response = await ai.models.generateContent({
+                model: "gemini-2.5-flash-preview-tts",
+                contents: [{ parts: [{ text: promptText }] }],
+                config: { responseModalities: [Modality.AUDIO], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
+            });
+            const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+            if (!base64Audio) throw new Error("No audio data returned");
+            
+            const binaryString = window.atob(base64Audio);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) { bytes[i] = binaryString.charCodeAt(i); }
+            return new Blob([bytes], { type: 'audio/wav' });
+
+        } catch (e) { 
+            console.warn(`Generation attempt ${attempt + 1} failed:`, e);
+            lastError = e;
+            // Exponential backoff
+            await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, attempt)));
+        }
     }
-
-    const apiKey = settings.geminiApiKey || process.env.API_KEY;
-    if (!apiKey) throw new Error("API Key missing");
-    const ai = new GoogleGenAI({ apiKey });
-
-    try {
-        let voiceName = speaker.voiceType === 'custom' ? 'Zephyr' : speaker.voice.voiceName;
-        const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash-preview-tts",
-            contents: [{ parts: [{ text: line.text }] }],
-            config: { responseModalities: [Modality.AUDIO], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
-        });
-        const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-        if (!base64Audio) return null;
-        
-        const binaryString = window.atob(base64Audio);
-        const len = binaryString.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) { bytes[i] = binaryString.charCodeAt(i); }
-        return new Blob([bytes], { type: 'audio/wav' });
-    } catch (e) { return null; }
+    console.error("All generation attempts failed", lastError);
+    return null;
 }
 
 // Generate Voice Preview

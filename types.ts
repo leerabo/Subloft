@@ -29,6 +29,8 @@ export interface Speaker {
   color: string;
   voiceType: 'preset' | 'custom';
   voice: VoiceConfig;
+  speed?: number; // 0.5 to 2.0
+  style?: string; // e.g. "Cheerful"
   customVoice?: {
       source: 'upload' | 'record';
       data: string;

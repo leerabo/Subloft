@@ -21,7 +21,7 @@ interface Props {
 /**
  * Player Component
  * Handles rendering of video, images, text overlays, and subtitles onto a Canvas.
- * Interactive dragging removed per request.
+ * Fully responsive container logic.
  */
 export const Player = forwardRef<HTMLCanvasElement, Props>(({ project, currentTime, isPlaying, onTogglePlay, onSeek, width, height, lang = 'en', onToggleLoop, onUpdateBRoll, onSelect }, ref) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -141,26 +141,45 @@ export const Player = forwardRef<HTMLCanvasElement, Props>(({ project, currentTi
                   ctx.textBaseline = 'middle';
                   
                   const txt = currentBRoll.textContent || currentBRoll.label;
-                  const metrics = ctx.measureText(txt);
-                  const txtW = metrics.width + (fontSize); // padding
-                  const txtH = fontSize * 1.5;
+                  
+                  // Handle Multiline splitting
+                  const lines = txt.split('\n');
+                  const lineHeight = fontSize * 1.2;
+                  const totalHeight = lines.length * lineHeight;
+                  
+                  // Calculate max width for background box
+                  let maxWidth = 0;
+                  lines.forEach(line => {
+                      const m = ctx.measureText(line);
+                      if (m.width > maxWidth) maxWidth = m.width;
+                  });
+                  
+                  const boxW = maxWidth + (fontSize); // padding
+                  const boxH = totalHeight + (fontSize * 0.5); // padding
 
                   // Background Box
                   if (currentBRoll.backgroundOpacity !== undefined && currentBRoll.backgroundOpacity > 0) {
                       ctx.fillStyle = currentBRoll.backgroundColor || 'black';
                       ctx.globalAlpha = alpha * (currentBRoll.backgroundOpacity); // Multiply alphas
-                      ctx.fillRect(-txtW/2, -txtH/2, txtW, txtH);
+                      ctx.fillRect(-boxW/2, -boxH/2, boxW, boxH);
                       ctx.globalAlpha = alpha; // Restore
                   }
                   
                   ctx.fillStyle = currentBRoll.fontColor || 'white';
-                  ctx.fillText(txt, 0, 0);
+                  
+                  // Draw Lines
+                  lines.forEach((line, i) => {
+                      // Center the block of lines vertically around 0
+                      // Formula: (i - (lines.length - 1) / 2) * lineHeight
+                      const yOffset = (i - (lines.length - 1) / 2) * lineHeight;
+                      ctx.fillText(line, 0, yOffset);
+                  });
 
                   // Selection Box visual
                    if (project.selectedItemId === currentBRoll.id) {
                        ctx.strokeStyle = '#6366f1';
                        ctx.lineWidth = 4;
-                       ctx.strokeRect(-txtW/2 - 4, -txtH/2 - 4, txtW + 8, txtH + 8);
+                       ctx.strokeRect(-boxW/2 - 4, -boxH/2 - 4, boxW + 8, boxH + 8);
                    }
 
               } else if (currentBRoll.type === 'video' && currentBRoll.src && videosRef.current.has(currentBRoll.src)) {
@@ -383,21 +402,30 @@ export const Player = forwardRef<HTMLCanvasElement, Props>(({ project, currentTi
   };
 
   return (
-    <div className="flex flex-col items-center h-full bg-black relative rounded-lg overflow-hidden border border-gray-800 shadow-2xl group justify-center">
-      <div className={`relative transition-all duration-300 bg-gray-900 shadow-2xl ${project.aspectRatio === '9:16' ? 'aspect-[9/16] h-[95%]' : 'aspect-[16/9] w-[95%]'}`}>
+    <div className="w-full h-full flex items-center justify-center p-4">
+      <div 
+        className="relative shadow-2xl bg-gray-900 border border-gray-800 rounded-lg overflow-hidden group transition-all duration-300"
+        style={{
+            aspectRatio: project.aspectRatio.replace(':','/'),
+            maxHeight: '100%',
+            maxWidth: '100%',
+            height: 'auto',
+            width: 'auto'
+        }}
+      >
         <canvas 
             ref={canvasRef} 
             width={canvasWidth} 
             height={canvasHeight} 
             className="w-full h-full object-contain bg-black"
         />
-      </div>
-      {/* Controls */}
-      <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex items-center gap-4 bg-gray-900/80 p-2 rounded-full border border-white/10 backdrop-blur transition-opacity opacity-0 group-hover:opacity-100 z-10">
-         <button className={`p-2 hover:text-brand-400 ${project.isLooping ? 'text-brand-500' : 'text-white'}`} onClick={onToggleLoop} title="Loop"><Icon name="Repeat" className="w-5 h-5"/></button>
-         <button className="p-2 hover:text-brand-400 text-white" onClick={() => onSeek(Math.max(0, currentTime - 5))}><Icon name="SkipBack" className="w-5 h-5"/></button>
-         <button className="w-12 h-12 flex items-center justify-center bg-white text-black rounded-full hover:scale-105 transition" onClick={onTogglePlay}><Icon name={isPlaying ? "Pause" : "Play"} className="w-5 h-5 fill-current"/></button>
-         <button className="p-2 hover:text-brand-400 text-white" onClick={() => onSeek(currentTime + 5)}><Icon name="SkipForward" className="w-5 h-5"/></button>
+        {/* Controls */}
+        <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex items-center gap-4 bg-gray-900/80 p-2 rounded-full border border-white/10 backdrop-blur transition-opacity opacity-0 group-hover:opacity-100 z-10">
+            <button className={`p-2 hover:text-brand-400 ${project.isLooping ? 'text-brand-500' : 'text-white'}`} onClick={onToggleLoop} title="Loop"><Icon name="Repeat" className="w-5 h-5"/></button>
+            <button className="p-2 hover:text-brand-400 text-white" onClick={() => onSeek(Math.max(0, currentTime - 5))}><Icon name="SkipBack" className="w-5 h-5"/></button>
+            <button className="w-12 h-12 flex items-center justify-center bg-white text-black rounded-full hover:scale-105 transition" onClick={onTogglePlay}><Icon name={isPlaying ? "Pause" : "Play"} className="w-5 h-5 fill-current"/></button>
+            <button className="p-2 hover:text-brand-400 text-white" onClick={() => onSeek(currentTime + 5)}><Icon name="SkipForward" className="w-5 h-5"/></button>
+        </div>
       </div>
     </div>
   );

@@ -247,7 +247,11 @@ export const Timeline: React.FC<Props> = ({
                             );
                         })}
                      </div>
-                     <div className={`h-12 rounded border border-dashed relative flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer transition-all mt-1 ${hasMusic ? 'border-green-500/50 bg-green-500/5' : (theme === 'light' ? 'border-gray-300' : 'border-gray-800')} ${selectedItemId === 'music' ? 'ring-2 ring-green-500' : ''}`} onClick={() => onSelect('music')}><Icon name="Music" className="w-4 h-4 mr-2"/><span className="text-xs">{hasMusic ? t.tracks.music : t.tracks.noMusic}</span></div>
+                     <div className={`h-12 rounded border border-dashed relative flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer transition-all mt-1 ${hasMusic ? 'border-green-500/50 bg-green-500/5' : (theme === 'light' ? 'border-gray-300' : 'border-gray-800')} ${selectedItemId === 'music' ? 'ring-2 ring-green-500' : ''}`} onClick={() => onSelect('music')}>
+                        <div className="absolute top-1 left-1 text-[10px] font-bold opacity-30 uppercase pointer-events-none">{t.tracks.musicLabel}</div>
+                        <Icon name="Music" className="w-4 h-4 mr-2"/>
+                        <span className="text-xs">{hasMusic ? t.tracks.music : t.tracks.noMusic}</span>
+                     </div>
                  </div>
              </div>
         </div>

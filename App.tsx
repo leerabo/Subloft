@@ -1,4 +1,5 @@
 
+
 import React, { useState, useEffect, useRef } from 'react';
 import { generateLineAudio, stitchAudioBuffers, safeDecodeBlob, generateVoicePreview } from './services/geminiService';
 import { storageService } from './services/storageService';
@@ -14,13 +15,19 @@ import { ProjectState, SubtitleStyle, ScriptLine, Speaker, Language, ProjectMeta
 import { MOCK_SCRIPT, TRANSLATIONS, STOCK_MUSIC, BROLL_COLORS } from './constants';
 import { Icon } from './components/Icon';
 
+const DEFAULT_SPEAKERS: Speaker[] = [
+  { id: 'def_spk_1', name: 'Narrator', color: '#F87171', voiceType: 'preset', voice: { voiceName: 'Fenrir', gender: 'Male' } },
+  { id: 'def_spk_2', name: 'Alice', color: '#60A5FA', voiceType: 'preset', voice: { voiceName: 'Kore', gender: 'Female' } },
+  { id: 'def_spk_3', name: 'Bob', color: '#34D399', voiceType: 'preset', voice: { voiceName: 'Puck', gender: 'Male' } }
+];
+
 const DEFAULT_PROJECT: ProjectState = {
   id: '',
   title: 'Untitled Project',
   lastModified: 0,
   previewText: '',
   script: MOCK_SCRIPT,
-  speakers: [],
+  speakers: DEFAULT_SPEAKERS,
   parsedLines: [],
   bRoll: [],
   audioBuffer: null,
@@ -95,6 +102,14 @@ function generateSRT(lines: ScriptLine[]): string {
     return srt;
 }
 
+// Utility to ensure script matches lines
+const reconstructScriptFromLines = (lines: ScriptLine[], speakers: Speaker[]): string => {
+    return lines.map(line => {
+        const speaker = speakers.find(s => s.id === line.speakerId);
+        return `${speaker ? speaker.name : 'Unknown'}: ${line.text}`;
+    }).join('\n');
+};
+
 interface NavButtonProps {
     icon: any;
     active: boolean;
@@ -111,7 +126,7 @@ const NavButton: React.FC<NavButtonProps> = ({ icon, active, onClick, label, the
       className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 group relative ${
         disabled ? 'opacity-30 cursor-not-allowed bg-transparent' : active ? 'bg-brand-600 text-white shadow-lg shadow-brand-500/20' : (theme === 'light' ? 'text-gray-400 hover:bg-gray-100 hover:text-gray-600' : 'text-gray-500 hover:bg-gray-800 hover:text-gray-300')
       }`}
-      title={disabled ? "Generate audio first to unlock" : label}
+      title={disabled ? "Locked" : label}
     >
       <Icon name={icon} className="w-5 h-5" />
     </button>
@@ -139,6 +154,7 @@ const App: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'script' | 'design' | 'export'>('script');
   const [isGenerating, setIsGenerating] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -216,6 +232,7 @@ const App: React.FC = () => {
       if (selectedVoiceLine) setEditingText(selectedVoiceLine.text);
   }, [project.selectedItemId, project.parsedLines]);
 
+  // ... KeyDown handler same ... 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
         if (view !== 'editor') return;
@@ -232,6 +249,7 @@ const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [view, currentTime, isPlaying, project.selectedItemId, historyIndex]);
 
+  // ... Login/Logout ...
   const handleLogin = (username: string) => setCurrentUser(username);
   const handleLogout = () => { if (isPlaying) stopPlayback(); setCurrentUser(null); setView('dashboard'); setProject(DEFAULT_PROJECT); };
   
@@ -251,23 +269,10 @@ const App: React.FC = () => {
       setProject(prev => updater(prev));
   };
   
-  const handleUndo = () => { 
-      if (historyIndex > 0) { 
-          const prevIndex = historyIndex - 1; 
-          setProject(history[prevIndex]); 
-          setHistoryIndex(prevIndex);
-          addLog('Undo', 'info');
-      } 
-  };
-  const handleRedo = () => { 
-      if (historyIndex < history.length - 1) { 
-          const nextIndex = historyIndex + 1; 
-          setProject(history[nextIndex]); 
-          setHistoryIndex(nextIndex); 
-          addLog('Redo', 'info');
-      } 
-  };
+  const handleUndo = () => { if (historyIndex > 0) { const prevIndex = historyIndex - 1; setProject(history[prevIndex]); setHistoryIndex(prevIndex); addLog('Undo', 'info'); } };
+  const handleRedo = () => { if (historyIndex < history.length - 1) { const nextIndex = historyIndex + 1; setProject(history[nextIndex]); setHistoryIndex(nextIndex); addLog('Redo', 'info'); } };
 
+  // ... Create, Open, Delete logic ...
   const handleCreateProject = () => {
       const newId = `proj_${Date.now()}`;
       const newProject: ProjectState = { ...DEFAULT_PROJECT, id: newId, title: t.dashboard.untitled, lastModified: Date.now() };
@@ -310,6 +315,7 @@ const App: React.FC = () => {
       addLog('Project deleted', 'warning');
   };
 
+  // ... Export/Import Project Logic ...
   const handleExportProject = (id: string) => {
       if (!currentUser) return;
       const savedData = localStorage.getItem(`voxweaver_project_${currentUser}_${id}`);
@@ -438,32 +444,77 @@ const App: React.FC = () => {
 
   const handleScriptUpdate = (script: string, speakers: Speaker[], lines: ScriptLine[]) => { handleUpdateProject(prev => ({ ...prev, script, speakers, parsedLines: lines })); };
 
+  // --- Updated Generation Logic with Progress & Abort ---
   const processAudioGeneration = async (linesToProcess: ScriptLine[]) => {
     if (!audioContextRef.current) return;
+    
+    abortControllerRef.current = new AbortController();
+    const signal = abortControllerRef.current.signal;
+    
     setIsGenerating(true);
-    addLog('Generating audio...', 'info');
+    addLog(`Starting generation for ${linesToProcess.length} lines...`, 'info');
+    
     try {
         let updatedLines = [...project.parsedLines];
+        let completedCount = 0;
+
         for (const line of linesToProcess) {
+            if (signal.aborted) {
+                addLog('Generation stopped by user.', 'warning');
+                break;
+            }
+
+            // Update UI to show loading
             updatedLines = updatedLines.map(l => l.id === line.id ? { ...l, isGenerating: true } : l);
             handleUpdateProject(prev => ({ ...prev, parsedLines: updatedLines }));
             
+            // Log Progress
+            completedCount++;
+            addLog(`Generating ${completedCount}/${linesToProcess.length}: ${line.text.substring(0, 20)}...`, 'info');
+
             const speaker = project.speakers.find(s => s.id === line.speakerId);
             if (speaker) {
                 const audioBlob = await generateLineAudio(line, speaker, globalSettings);
+                
+                if (signal.aborted) break; // Check again after await
+
                 if (audioBlob) {
                     const audioId = await storageService.saveAudioBlob(audioBlob);
                     updatedLines = updatedLines.map(l => l.id === line.id ? { ...l, audioId, isGenerating: false } : l);
                 } else {
                     updatedLines = updatedLines.map(l => l.id === line.id ? { ...l, isGenerating: false } : l);
+                    addLog(`Failed line: ${line.text.substring(0,15)}...`, 'warning');
                 }
             }
         }
+
+        // Always re-stitch and update the project state fully
+        // This ensures the timeline gaps are closed because stitchAudioBuffers recalculates everything
         const { masterBuffer, updatedLines: finalLines } = await stitchAudioBuffers(audioContextRef.current, updatedLines);
-        handleUpdateProject(prev => ({ ...prev, parsedLines: finalLines, audioBuffer: masterBuffer, duration: masterBuffer.duration }));
-        if (activeTab === 'script' && masterBuffer.duration > 0) setActiveTab('design');
-        addLog('Generation complete!', 'success');
-    } catch (e) { addLog(t.alerts.genFailed, 'error'); } finally { setIsGenerating(false); }
+        
+        handleUpdateProject(prev => ({ 
+            ...prev, 
+            parsedLines: finalLines, 
+            audioBuffer: masterBuffer, 
+            duration: masterBuffer.duration 
+        }));
+        
+        if (!signal.aborted) {
+            if (activeTab === 'script' && masterBuffer.duration > 0) setActiveTab('design');
+            addLog('Generation complete!', 'success');
+        }
+    } catch (e) { 
+        addLog(t.alerts.genFailed, 'error'); 
+    } finally { 
+        setIsGenerating(false); 
+        abortControllerRef.current = null;
+    }
+  };
+
+  const handleStopGeneration = () => {
+      if (abortControllerRef.current) {
+          abortControllerRef.current.abort();
+      }
   };
 
   const handleGenerateAll = () => { const pendingLines = project.parsedLines.filter(l => !l.audioId); processAudioGeneration(pendingLines.length === 0 ? [] : pendingLines); }; 
@@ -476,16 +527,29 @@ const App: React.FC = () => {
       const originalLine = project.parsedLines[index];
       const segments = editingText.split('\n').map(s => s.trim()).filter(s => s.length > 0);
       if (segments.length <= 1) return;
+      
       const newLines: ScriptLine[] = segments.map((text, i) => ({
           id: `line_${Date.now()}_${i}`, speakerId: originalLine.speakerId, text, audioId: undefined, isGenerating: false, startTime: 0, duration: 1
       }));
+      
       const updatedLines = [...project.parsedLines];
       updatedLines.splice(index, 1, ...newLines);
-      handleUpdateProject(prev => ({ ...prev, parsedLines: updatedLines, selectedItemId: null }));
+      
+      // CRITICAL FIX: Reconstruct script so the Editor doesn't revert our changes on re-render
+      const newScript = reconstructScriptFromLines(updatedLines, project.speakers);
+
+      handleUpdateProject(prev => ({ 
+          ...prev, 
+          parsedLines: updatedLines, 
+          script: newScript,
+          selectedItemId: null 
+      }));
+      
       setEditingText('');
       addLog('Line split', 'info');
   };
 
+  // ... [Play functions unchanged] ...
   const handlePlayLine = async (lineId: string) => {
     if (!audioContextRef.current) return;
     const line = project.parsedLines.find(l => l.id === lineId);
@@ -503,9 +567,9 @@ const App: React.FC = () => {
         } catch (e) { console.error("Play error", e); }
     }
   };
-  
   const handlePlayVoicePreview = async (voiceName: string) => { try { return await generateVoicePreview(t.previewText, voiceName, globalSettings); } catch (e) { return null; } };
 
+  // ... [Playback control functions unchanged] ...
   const stopPlayback = () => {
     if (voiceSourceRef.current) { try { voiceSourceRef.current.stop(); } catch(e){} voiceSourceRef.current = null; }
     if (musicSourceRef.current) { try { musicSourceRef.current.stop(); } catch(e){} musicSourceRef.current = null; }
@@ -592,6 +656,7 @@ const App: React.FC = () => {
   const toggleLoop = () => { handleUpdateProject(prev => ({ ...prev, isLooping: !prev.isLooping })); };
   const handleSeek = (time: number) => { const wasPlaying = isPlaying; if (wasPlaying) stopPlayback(); setCurrentTime(time); startOffsetRef.current = time; if (wasPlaying) setTimeout(startPlayback, 10); };
 
+  // ... [handleExport unchanged] ...
   const handleExport = async () => { 
        if (exportType === 'video' && (!project.audioBuffer || !canvasRef.current)) { addLog(t.alerts.resourcesNotReady, 'error'); return; }
        setExportStatus('exporting'); setExportProgress(0);
@@ -634,7 +699,6 @@ const App: React.FC = () => {
   const selectedItem = project.bRoll.find(b => b.id === project.selectedItemId);
   const selectedVoiceLine = project.parsedLines.find(l => l.id === project.selectedItemId);
   const isMusicSelected = project.selectedItemId === 'music';
-
   const canNavigate = project.parsedLines.some(l => !!l.audioId);
   
   const { w: playerW, h: playerH } = (() => {
@@ -645,19 +709,19 @@ const App: React.FC = () => {
 
   if (!currentUser) return <><LoginScreen onLogin={handleLogin} theme={theme} lang={lang} /><div className="absolute top-6 right-8"><button onClick={() => setIsSettingsOpen(true)} className={`p-2 rounded-full border ${theme === 'light' ? 'bg-white border-gray-200' : 'bg-gray-900 border-gray-800'}`}><Icon name="Settings" className="w-5 h-5" /></button></div><SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} settings={globalSettings} onUpdateSettings={updateGlobalSettings} /></>;
 
-  if (view === 'dashboard') return <div className={`flex h-screen w-full ${bgClass}`}><StatusBar logs={logs} /><div className="flex-1 flex flex-col"><div className="p-4 border-b border-gray-800 flex justify-between items-center gap-4 bg-gray-900/50"><div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-800 border border-gray-700"><span className="text-xs font-mono text-gray-300">{t.dashboard.workspace}: {currentUser}</span></div><div className="flex items-center gap-4"><button onClick={() => setIsSettingsOpen(true)}><Icon name="Settings" className="w-5 h-5" /></button><button onClick={handleLogout} className="text-xs text-red-400">{t.dashboard.logout}</button></div></div><Dashboard projects={projectsList} onCreate={handleCreateProject} onOpen={handleOpenProject} onDelete={handleDeleteProject} onImport={handleImportProject} onExport={handleExportProject} onShowShortcuts={() => setIsShortcutsOpen(true)} lang={lang} /></div>{deleteConfirmationId && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"><div className={`p-6 rounded-2xl border ${theme === 'light' ? 'bg-white' : 'bg-gray-900 border-gray-800'}`}><h3 className="font-bold mb-2">{t.alerts.deleteProject}</h3><div className="flex gap-3 justify-end"><button onClick={() => setDeleteConfirmationId(null)} className="px-4 py-2 rounded hover:bg-gray-800">{t.alerts.cancel}</button><button onClick={confirmDeleteProject} className="px-4 py-2 rounded bg-red-600 text-white">{t.dashboard.delete}</button></div></div></div>}<SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} settings={globalSettings} onUpdateSettings={updateGlobalSettings} /><ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} theme={theme} lang={lang} /></div>;
+  if (view === 'dashboard') return <div className={`flex h-screen w-full ${bgClass}`}><StatusBar logs={logs} onClear={() => setLogs([])} /><div className="flex-1 flex flex-col"><div className="p-4 border-b border-gray-800 flex justify-between items-center gap-4 bg-gray-900/50"><div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-800 border border-gray-700"><span className="text-xs font-mono text-gray-300">{t.dashboard.workspace}: {currentUser}</span></div><div className="flex items-center gap-4"><button onClick={() => setIsSettingsOpen(true)}><Icon name="Settings" className="w-5 h-5" /></button><button onClick={handleLogout} className="text-xs text-red-400">{t.dashboard.logout}</button></div></div><Dashboard projects={projectsList} onCreate={handleCreateProject} onOpen={handleOpenProject} onDelete={handleDeleteProject} onImport={handleImportProject} onExport={handleExportProject} onShowShortcuts={() => setIsShortcutsOpen(true)} lang={lang} /></div>{deleteConfirmationId && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"><div className={`p-6 rounded-2xl border ${theme === 'light' ? 'bg-white' : 'bg-gray-900 border-gray-800'}`}><h3 className="font-bold mb-2">{t.alerts.deleteProject}</h3><div className="flex gap-3 justify-end"><button onClick={() => setDeleteConfirmationId(null)} className="px-4 py-2 rounded hover:bg-gray-800">{t.alerts.cancel}</button><button onClick={confirmDeleteProject} className="px-4 py-2 rounded bg-red-600 text-white">{t.dashboard.delete}</button></div></div></div>}<SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} settings={globalSettings} onUpdateSettings={updateGlobalSettings} /><ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} theme={theme} lang={lang} /></div>;
 
   return (
     <div className={`flex h-screen w-full font-sans transition-colors duration-300 ${bgClass}`} onDrop={handleDrop} onDragOver={handleDragOver}>
-      <StatusBar logs={logs} />
+      <StatusBar logs={logs} onClear={() => setLogs([])} />
       <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} settings={globalSettings} onUpdateSettings={updateGlobalSettings} />
       <ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} theme={theme} lang={lang} />
-      <div className={`w-16 border-r flex flex-col items-center py-6 gap-6 z-20 ${navClass}`}><div onClick={handleBackToDashboard} className="w-10 h-10 bg-brand-600 rounded-xl flex items-center justify-center mb-4 cursor-pointer"><Icon name="Waves" className="text-white w-6 h-6" /></div><NavButton icon="FileText" active={activeTab === 'script'} onClick={() => setActiveTab('script')} label={t.nav.script} theme={theme} /><NavButton icon="LayoutTemplate" active={activeTab === 'design'} onClick={() => setActiveTab('design')} label={t.nav.editor} theme={theme} disabled={!canNavigate} /><NavButton icon="Download" active={activeTab === 'export'} onClick={() => setActiveTab('export')} label={t.nav.export} theme={theme} disabled={!canNavigate} /></div>
+      <div className={`w-16 border-r flex flex-col items-center py-6 gap-6 z-20 ${navClass}`}><div onClick={handleBackToDashboard} className="w-10 h-10 bg-brand-600 rounded-xl flex items-center justify-center mb-4 cursor-pointer"><Icon name="Waves" className="text-white w-6 h-6" /></div><NavButton icon="FileText" active={activeTab === 'script'} onClick={() => setActiveTab('script')} label={t.nav.script} theme={theme} disabled={isGenerating} /><NavButton icon="LayoutTemplate" active={activeTab === 'design'} onClick={() => setActiveTab('design')} label={t.nav.editor} theme={theme} disabled={isGenerating || !canNavigate} /><NavButton icon="Download" active={activeTab === 'export'} onClick={() => setActiveTab('export')} label={t.nav.export} theme={theme} disabled={isGenerating || !canNavigate} /></div>
       <div className="flex-1 flex flex-col min-w-0">
-         <header className={`h-14 border-b flex items-center justify-between px-6 ${headerClass}`}><div className="flex items-center gap-4"><button onClick={handleBackToDashboard} className={`flex items-center gap-1 text-xs font-bold uppercase ${theme === 'light' ? 'text-gray-500' : 'text-gray-400'}`}><Icon name="ChevronLeft" className="w-4 h-4" /> {t.header.back}</button><input value={project.title} onChange={e => handleUpdateProject(prev => ({...prev, title: e.target.value}))} className={`bg-transparent border-none focus:outline-none font-medium w-64 ${theme === 'light' ? 'text-gray-900' : 'text-white'}`} placeholder={t.header.projectName} /></div><div className="flex items-center gap-3"><button onClick={handleGenerateAll} disabled={isGenerating} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-all ${isGenerating ? 'bg-gray-700 cursor-not-allowed text-gray-400' : 'bg-brand-600 text-white'}`}>{isGenerating ? <Icon name="Loader2" className="animate-spin w-4 h-4"/> : <Icon name="Sparkles" className="w-4 h-4"/>} {project.parsedLines.some(l => !l.audioId) ? t.header.generate : t.header.regenerate}</button><button onClick={() => setIsSettingsOpen(true)} className="p-2 rounded-lg border"><Icon name="Settings" className="w-4 h-4"/></button></div></header>
+         <header className={`h-14 border-b flex items-center justify-between px-6 ${headerClass}`}><div className="flex items-center gap-4"><button onClick={handleBackToDashboard} className={`flex items-center gap-1 text-xs font-bold uppercase ${theme === 'light' ? 'text-gray-500' : 'text-gray-400'}`}><Icon name="ChevronLeft" className="w-4 h-4" /> {t.header.back}</button><input value={project.title} onChange={e => handleUpdateProject(prev => ({...prev, title: e.target.value}))} className={`bg-transparent border-none focus:outline-none font-medium w-64 ${theme === 'light' ? 'text-gray-900' : 'text-white'}`} placeholder={t.header.projectName} /></div><div className="flex items-center gap-3">{isGenerating && <button onClick={handleStopGeneration} className="flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm bg-red-600 hover:bg-red-500 text-white"><Icon name="Square" className="w-3 h-3"/> {t.script.cloning.stop}</button>}<button onClick={handleGenerateAll} disabled={isGenerating} className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-all ${isGenerating ? 'bg-gray-700 cursor-not-allowed text-gray-400' : 'bg-brand-600 text-white'}`}>{isGenerating ? <Icon name="Loader2" className="animate-spin w-4 h-4"/> : <Icon name="Sparkles" className="w-4 h-4"/>} {project.parsedLines.some(l => !l.audioId) ? t.header.generate : t.header.regenerate}</button><button onClick={() => setIsSettingsOpen(true)} className="p-2 rounded-lg border"><Icon name="Settings" className="w-4 h-4"/></button></div></header>
          <div className="flex-1 overflow-hidden relative">
             <div className={`h-full w-full absolute top-0 left-0 bg-transparent transition-opacity ${activeTab === 'script' ? 'opacity-100 z-10' : 'opacity-0 -z-10 pointer-events-none'}`}>
-                <div className="h-full p-6 max-w-6xl mx-auto w-full">
+                <div className="h-full w-full p-2">
                     <ScriptEditor 
                         initialScript={project.script} 
                         speakers={project.speakers} 
@@ -674,6 +738,7 @@ const App: React.FC = () => {
                     />
                 </div>
             </div>
+            {/* Editor and Export views remain largely same */}
             <div className={`h-full w-full absolute top-0 left-0 flex flex-col transition-opacity ${activeTab === 'design' ? 'opacity-100 z-10' : 'opacity-0 -z-10 pointer-events-none'}`}>
                  <div className={`flex-1 flex min-h-0 ${theme === 'light' ? 'bg-gray-100' : 'bg-gray-950'}`}>
                         <div className={`w-72 border-r flex flex-col overflow-y-auto ${panelClass}`}>
@@ -681,7 +746,6 @@ const App: React.FC = () => {
                                <div className="p-4 space-y-4">
                                    <div className="flex items-center justify-between"><h3 className="text-xs font-bold opacity-60 uppercase">{t.editor.properties}</h3><button onClick={() => handleUpdateProject(prev => ({...prev, selectedItemId: null}))}><Icon name="X" className="w-4 h-4 opacity-60"/></button></div>
                                    <div className="space-y-2"><label className="text-xs opacity-60">{t.editor.props.label}</label><input className={`w-full rounded px-2 py-1 text-sm border ${inputClass}`} value={selectedItem.label} onChange={(e) => { const updated = project.bRoll.map(b => b.id === selectedItem.id ? { ...b, label: e.target.value } : b); handleUpdateProject(prev => ({ ...prev, bRoll: updated })); }} /></div>
-                                   
                                    {selectedItem.type === 'text' ? (
                                        <>
                                         <div className="space-y-2"><label className="text-xs opacity-60">{t.editor.props.textContent}</label><textarea className={`w-full rounded px-2 py-1 text-sm border ${inputClass}`} value={selectedItem.textContent} onChange={(e) => handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, textContent: e.target.value } : b)}))} /></div>
@@ -695,10 +759,22 @@ const App: React.FC = () => {
                                    ) : (
                                        <div className="space-y-2 pt-2 border-t border-gray-800"><label className="text-xs opacity-60">{t.editor.props.source}</label><label className={`flex items-center justify-center gap-2 w-full py-2 rounded border cursor-pointer hover:bg-opacity-50 transition ${inputClass}`}><Icon name="Upload" className="w-3 h-3"/><span className="text-xs font-medium">{t.editor.uploadImage}</span><input type="file" accept="image/*,video/*" className="hidden" onChange={(e) => handleBRollImageUpload(e, selectedItem.id)} /></label></div>
                                    )}
-                                   
                                    <div className="space-y-2 pt-2 border-t border-gray-800"><label className="text-xs font-bold opacity-60 uppercase">{t.editor.props.transform}</label><div className="flex gap-2"><label className="text-[10px] w-8">X</label><input type="range" min="-0.5" max="0.5" step="0.01" value={selectedItem.x || 0} onChange={(e) => handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, x: parseFloat(e.target.value) } : b)}))} className="flex-1 accent-brand-600"/></div><div className="flex gap-2"><label className="text-[10px] w-8">Y</label><input type="range" min="-0.5" max="0.5" step="0.01" value={selectedItem.y || 0} onChange={(e) => handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, y: parseFloat(e.target.value) } : b)}))} className="flex-1 accent-brand-600"/></div><div className="flex gap-2"><label className="text-[10px] w-8">Scale</label><input type="range" min="0.1" max="3" step="0.1" value={selectedItem.scale ?? 1} onChange={(e) => handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, scale: parseFloat(e.target.value) } : b)}))} className="flex-1 accent-brand-600"/></div><div className="flex gap-2"><label className="text-[10px] w-8">Rot</label><input type="range" min="-180" max="180" step="5" value={selectedItem.rotation ?? 0} onChange={(e) => handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, rotation: parseFloat(e.target.value) } : b)}))} className="flex-1 accent-brand-600"/></div></div>
                                    <div className="space-y-2 pt-2 border-t border-gray-800"><label className="text-xs opacity-60">{t.editor.props.opacity} ({(selectedItem.opacity ?? 1).toFixed(1)})</label><input type="range" min="0" max="1" step="0.1" value={selectedItem.opacity ?? 1} onChange={(e) => handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, opacity: parseFloat(e.target.value) } : b)}))} className="w-full accent-brand-600"/></div>
                                    <div className="grid grid-cols-2 gap-2"><div><label className="text-[10px] opacity-60">{t.editor.props.fadeIn}</label><input type="number" step="0.5" min="0" className={`w-full rounded px-2 py-1 text-xs border ${inputClass}`} value={selectedItem.fadeIn || 0} onChange={(e) => handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, fadeIn: parseFloat(e.target.value) } : b)}))} /></div><div><label className="text-[10px] opacity-60">{t.editor.props.fadeOut}</label><input type="number" step="0.5" min="0" className={`w-full rounded px-2 py-1 text-xs border ${inputClass}`} value={selectedItem.fadeOut || 0} onChange={(e) => handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, fadeOut: parseFloat(e.target.value) } : b)}))} /></div></div>
+                                   
+                                   {/* Extend Duration Button */}
+                                   <button 
+                                      onClick={() => {
+                                         const remaining = project.duration - selectedItem.startTime;
+                                         handleUpdateProject(p => ({...p, bRoll: p.bRoll.map(b => b.id === selectedItem.id ? { ...b, duration: Math.max(0.5, remaining) } : b)}))
+                                      }}
+                                      className="w-full mt-2 py-2 bg-gray-800 hover:bg-gray-700 text-xs rounded border border-gray-700 transition flex items-center justify-center gap-2"
+                                      title={t.editor.extendDuration}
+                                   >
+                                      <Icon name="ArrowRight" className="w-3 h-3"/>
+                                      {t.editor.extendDuration}
+                                   </button>
                                </div>
                            ) : selectedVoiceLine ? (<div className="p-4 space-y-4"><div className="flex items-center justify-between"><h3 className="text-xs font-bold opacity-60 uppercase">{t.editor.properties}</h3><button onClick={() => handleUpdateProject(prev => ({...prev, selectedItemId: null}))}><Icon name="X" className="w-4 h-4 opacity-60"/></button></div><div className="space-y-2"><label className="text-xs opacity-60">{t.editor.props.text}</label><textarea className={`w-full h-32 rounded p-2 text-sm border resize-none ${inputClass}`} value={editingText} onChange={(e) => setEditingText(e.target.value)} /><div className="flex gap-2"><button onClick={handleSplitVoiceLine} className="flex-1 bg-brand-600 text-white text-xs py-1.5 rounded">{t.editor.splitLine}</button><button onClick={() => handleGenerateSingleLine(selectedVoiceLine.id)} className="flex-1 border border-brand-600 text-brand-600 text-xs py-1.5 rounded">{t.editor.regenerate}</button></div></div></div>) : isMusicSelected ? (<div className="p-4 space-y-4"><div className="flex items-center justify-between"><h3 className="text-xs font-bold opacity-60 uppercase">{t.editor.props.bgTrack}</h3><button onClick={() => handleDeleteItem()} className="text-red-500"><Icon name="Trash2" className="w-4 h-4"/></button></div><div className="space-y-2"><label className="text-xs opacity-60">{t.editor.props.musicVol}</label><input type="range" min="0" max="1" step="0.05" value={project.musicVolume} onChange={(e) => handleUpdateProject(prev => ({ ...prev, musicVolume: parseFloat(e.target.value) }))} className="w-full accent-green-500"/></div><label className="flex items-center gap-2 cursor-pointer p-2 rounded border border-gray-800 bg-gray-900/50"><input type="checkbox" checked={project.audioDucking || false} onChange={(e) => handleUpdateProject(prev => ({ ...prev, audioDucking: e.target.checked }))} className="rounded accent-brand-500 w-4 h-4"/><span className="text-xs font-medium">{t.editor.props.ducking}</span></label><div className="pt-2"><label className={`flex items-center justify-center gap-2 w-full py-2 rounded border cursor-pointer ${inputClass}`}><Icon name="Upload" className="w-3 h-3"/><span className="text-xs font-medium">{t.editor.uploadMusic}</span><input type="file" accept="audio/*" className="hidden" onChange={handleCustomMusicUpload} /></label></div><div className="grid grid-cols-2 gap-2 mt-2">{STOCK_MUSIC.map(m => (<button key={m.name} onClick={() => handleSetMusic(m.url)} className="p-2 text-xs rounded border border-gray-700 hover:bg-brand-600 hover:text-white transition-colors text-center truncate">{m.name}</button>))}</div></div>) : (<div className="p-4 space-y-6 opacity-60"><div className="flex flex-col items-center justify-center text-center py-8"><Icon name="MousePointer2" className="w-8 h-8 mb-2 opacity-50"/><p className="text-sm">{t.editor.selectItem}</p></div><div className="space-y-2 pt-4 border-t border-gray-700/50"><label className="text-xs font-bold uppercase tracking-wider">{t.editor.style}</label><div className="grid grid-cols-2 gap-2">{Object.values(SubtitleStyle).map(s => (<button key={s} onClick={() => handleUpdateProject(prev => ({ ...prev, subtitleStyle: s }))} className={`text-[10px] px-2 py-1.5 rounded border transition-all ${project.subtitleStyle === s ? 'bg-brand-600 border-brand-600 text-white' : 'bg-black/20 border-gray-800'}`}>{TRANSLATIONS[lang].subtitleStyles[s] || s}</button>))}</div></div><div className="space-y-2"><label className="text-xs font-bold uppercase tracking-wider">{t.editor.canvas}</label><div className={`flex p-1 rounded-lg ${theme === 'light' ? 'bg-gray-200' : 'bg-gray-800'}`}><button onClick={() => handleUpdateProject(p => ({...p, aspectRatio: '9:16'}))} className={`flex-1 py-1 text-xs rounded ${project.aspectRatio === '9:16' ? 'bg-brand-600 text-white' : 'text-gray-500'}`}>9:16</button><button onClick={() => handleUpdateProject(p => ({...p, aspectRatio: '16:9'}))} className={`flex-1 py-1 text-xs rounded ${project.aspectRatio === '16:9' ? 'bg-brand-600 text-white' : 'text-gray-500'}`}>16:9</button></div></div></div>)}
                         </div>
