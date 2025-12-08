@@ -1,6 +1,6 @@
 
 
-import { GoogleGenAI, Modality } from "@google/genai";
+import { GoogleGenAI, Modality, Type } from "@google/genai";
 import { Speaker, ScriptLine, GlobalSettings } from "../types";
 import { storageService } from "./storageService";
 
@@ -71,18 +71,158 @@ export async function safeDecodeBlob(audioContext: AudioContext, blob: Blob): Pr
     return safeDecodeAudioData(audioContext, arrayBuffer);
 }
 
-async function generateCustomTTS(text: string, voice: string, settings: GlobalSettings): Promise<Blob | null> {
-    if (!settings.customBaseUrl || !settings.customApiKey) throw new Error("Custom API Config missing");
-    const url = `${settings.customBaseUrl}/audio/speech`;
-    try {
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${settings.customApiKey}` },
-            body: JSON.stringify({ model: 'tts-1', input: text, voice: voice.toLowerCase() })
-        });
-        if (!response.ok) throw new Error(`Custom API Error: ${response.statusText}`);
-        return await response.blob();
-    } catch (e) { return null; }
+// Map Gemini voices to OpenAI equivalents for Custom API compatibility
+const OPENAI_VOICE_MAP: Record<string, string> = {
+    'puck': 'onyx',
+    'charon': 'echo',
+    'kore': 'nova',
+    'fenrir': 'alloy',
+    'zephyr': 'shimmer',
+    'aoede': 'fable'
+};
+
+// Default ID from Voicv docs to ensure connectivity if mapping fails
+const VOICV_FALLBACK_ID = "8c97bbb2ff424bb1a580651576774d2d";
+
+async function generateCustomTTS(text: string, voiceName: string, settings: GlobalSettings): Promise<Blob | null> {
+    const rawApiKey = settings.customApiKey || '';
+    let baseUrl = settings.customBaseUrl?.trim();
+    
+    if (!baseUrl || !rawApiKey) throw new Error("Custom API Config missing");
+    
+    // Normalize Base URL
+    baseUrl = baseUrl.replace(/\/+$/, '');
+    
+    // ==================================================================================
+    // STRATEGY A: VOICV INTEGRATION
+    // Detects if the user is connecting to Voicv and uses their specific API signature
+    // ==================================================================================
+    if (baseUrl.includes('voicv.com')) {
+        const endpoint = 'https://api.voicv.com/v1/tts';
+        
+        // Aggressive Key Cleaning: Remove "Bearer", "x-api-key", quotes, and extra whitespace
+        const cleanApiKey = rawApiKey
+            .replace(/^(Bearer|x-api-key|key|api-key)\s*[:=]?\s*/i, '')
+            .replace(/["']/g, '')
+            .trim();
+
+        // LOGIC FIX: Check if the voiceName is a preset (like "Puck") or a custom UUID.
+        // If it is a preset name, we MUST fallback to a valid UUID because "Puck" is not a valid ID for Voicv.
+        // If it is NOT a preset, we assume the user entered a valid UUID.
+        const lowerName = voiceName.toLowerCase().trim();
+        const isPreset = ['puck', 'charon', 'kore', 'fenrir', 'zephyr', 'aoede', 'narrator', 'alice', 'bob'].includes(lowerName);
+        
+        // Use user input if it's custom, otherwise fallback
+        let voiceId = isPreset ? VOICV_FALLBACK_ID : voiceName.trim();
+        
+        // Safety: If for some reason input is empty, fallback
+        if (!voiceId) voiceId = VOICV_FALLBACK_ID;
+
+        console.log(`[Voicv] Active. Key: ${cleanApiKey.substring(0,3)}*** | VoiceID: ${voiceId} (Input: ${voiceName})`);
+
+        try {
+            const headers = new Headers();
+            headers.append('Content-Type', 'application/json');
+            headers.append('x-api-key', cleanApiKey);
+
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify({ 
+                    voiceId: voiceId, 
+                    text: text, 
+                    format: 'mp3' 
+                })
+            });
+
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.error("[Voicv HTTP Error]", response.status, errorText);
+                
+                // Try to parse JSON error message from body if possible
+                let friendlyMsg = errorText;
+                try {
+                    const errJson = JSON.parse(errorText);
+                    if (errJson.message) friendlyMsg = errJson.message;
+                } catch(e) {}
+                
+                throw new Error(`Voicv Error (${response.status}): ${friendlyMsg}`);
+            }
+
+            const json = await response.json();
+            
+            // Check Voicv specific success code
+            if (json.code !== 200) {
+                throw new Error(`Voicv API Error (${json.code}): ${json.message}`);
+            }
+
+            if (!json.data || !json.data.audioUrl) {
+                console.error("[Voicv Response Invalid]", json);
+                throw new Error("Voicv response missing 'data.audioUrl'");
+            }
+
+            // Download the actual audio file from the returned URL
+            const audioResponse = await fetch(json.data.audioUrl);
+            if (!audioResponse.ok) throw new Error("Failed to download audio file from Voicv CDN");
+            
+            return await audioResponse.blob();
+
+        } catch (e: any) {
+            console.error("Voicv Generation Failed:", e);
+            throw e; // Re-throw to trigger the main retry loop
+        }
+    }
+
+    // ==================================================================================
+    // STRATEGY B: STANDARD OPENAI COMPATIBLE
+    // Fallback for other providers (OpenAI, standard clones)
+    // ==================================================================================
+
+    // Remove specific endpoint tails if user pasted full URL (robustness)
+    if (baseUrl.endsWith('/audio/speech')) {
+        baseUrl = baseUrl.substring(0, baseUrl.length - '/audio/speech'.length);
+    }
+    
+    // Auto-detect version path
+    let url = '';
+    if (baseUrl.endsWith('/v1')) {
+        url = `${baseUrl}/audio/speech`;
+    } else {
+        url = `${baseUrl}/v1/audio/speech`;
+    }
+
+    // Map the voice name
+    const lowerName = voiceName.toLowerCase();
+    const mappedVoice = OPENAI_VOICE_MAP[lowerName] || 'alloy';
+    const cleanApiKey = rawApiKey.trim();
+
+    console.log(`[CustomTTS] Calling: ${url}, Voice: ${mappedVoice}`);
+
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: { 
+            'Content-Type': 'application/json', 
+            'Authorization': `Bearer ${cleanApiKey}` 
+        },
+        body: JSON.stringify({ 
+            model: 'tts-1', 
+            input: text, 
+            voice: mappedVoice 
+        })
+    });
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        let errorMsg = response.statusText;
+        try {
+            const errJson = JSON.parse(errorText);
+            errorMsg = errJson.error?.message || errJson.message || JSON.stringify(errJson);
+        } catch (e) {
+            errorMsg = errorText.substring(0, 300);
+        }
+        throw new Error(`Custom API Error (${response.status}): ${errorMsg}`);
+    }
+    return await response.blob();
 }
 
 // Generate Audio returning Blob with Retry Logic
@@ -113,17 +253,21 @@ export async function generateLineAudio(
             
             const modifiers = [];
             
-            // 1. Style/Tone
-            if (speaker.style && speaker.style.trim().length > 0) {
-                modifiers.push(`in a ${speaker.style} tone`);
+            // 1. Style/Tone (Priority: Line > Speaker)
+            // If the line has a specific style override, use it. Otherwise use the speaker default.
+            const effectiveStyle = line.style && line.style.trim() !== '' ? line.style : speaker.style;
+            
+            if (effectiveStyle && effectiveStyle.trim().length > 0) {
+                modifiers.push(`in a ${effectiveStyle} tone`);
             }
             
-            // 2. Speed (Approximation via prompt)
-            if (speaker.speed && speaker.speed !== 1.0) {
-                if (speaker.speed <= 0.6) modifiers.push("speaking very slowly");
-                else if (speaker.speed <= 0.8) modifiers.push("speaking slowly");
-                else if (speaker.speed >= 1.5) modifiers.push("speaking very quickly");
-                else if (speaker.speed >= 1.2) modifiers.push("speaking quickly");
+            // 2. Speed (Priority: Line > Speaker)
+            const effectiveSpeed = line.speed || speaker.speed || 1.0;
+            if (effectiveSpeed !== 1.0) {
+                if (effectiveSpeed <= 0.6) modifiers.push("speaking very slowly");
+                else if (effectiveSpeed <= 0.8) modifiers.push("speaking slowly");
+                else if (effectiveSpeed >= 1.5) modifiers.push("speaking very quickly");
+                else if (effectiveSpeed >= 1.2) modifiers.push("speaking quickly");
             }
             
             if (modifiers.length > 0) {
@@ -230,4 +374,90 @@ export async function stitchAudioBuffers(
     }
 
     return { masterBuffer, updatedLines };
+}
+
+// Generate Script with AI
+export async function generateScriptWithAI(prompt: string, settings: GlobalSettings): Promise<any> {
+    const apiKey = settings.geminiApiKey || process.env.API_KEY;
+    if (!apiKey) throw new Error("API Key missing");
+    const ai = new GoogleGenAI({ apiKey });
+  
+    // STRICT Voice-Over Oriented Prompt
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: `You are a professional scriptwriter for TTS (Text-to-Speech) videos. 
+      Write a script based on this topic: "${prompt}".
+
+      RULES:
+      1. The output MUST be strictly dialogue ONLY. 
+      2. Use the format "SpeakerName: Spoken text" for every single line.
+      3. CRITICAL: Put each dialogue on a new line. Separate each speaker turn with a newline character.
+      4. Do NOT include scene headers, visual descriptions, acting notes in parentheses, or Markdown bolding (**).
+      5. Do NOT include 'Scene 1', 'Int. Day', or 'Fade in'.
+      6. The output must be ready to be pasted into a TTS engine.
+      7. Use standard names like "Narrator", "Alice", "Bob" unless specified.
+
+      Example Valid Output:
+      Narrator: In the heart of the city, a new innovation was born.
+      Alice: I can't believe how fast it works.
+      Bob: It truly changes everything.
+      `,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+                script: { type: Type.STRING, description: "The full multi-line dialogue script string. MUST include newline characters (\\n) between each line." },
+                characters: { type: Type.ARRAY, items: { type: Type.STRING }, description: "List of unique character names found in the script." }
+            }
+        }
+      }
+    });
+  
+    try {
+        return JSON.parse(response.text);
+    } catch (e) {
+        // Fallback if JSON fails, return simple object
+        return { script: response.text, characters: [] };
+    }
+}
+
+// Analyze Script for Visuals
+export async function analyzeScriptForVisuals(script: string, settings: GlobalSettings): Promise<{ keywords: string[], searchQuery: string }[]> {
+    const apiKey = settings.geminiApiKey || process.env.API_KEY;
+    if (!apiKey) throw new Error("API Key missing");
+    const ai = new GoogleGenAI({ apiKey });
+
+    // IMPORTANT: Prompt tuned to ask for broad keywords compatible with our mock stock library (Business, City, Tech, Nature)
+    const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: `Analyze the video script below. 
+        For EACH line, provide:
+        1. "keywords": A list of 1-3 important words to highlight in subtitles.
+        2. "searchQuery": A broad visual category for stock footage. Use simple terms like: "Business", "City", "Technology", "Nature", "Ocean", "Abstract", "Travel", "People".
+
+        Script:
+        ${script}`,
+        config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+                type: Type.ARRAY,
+                items: {
+                    type: Type.OBJECT,
+                    properties: {
+                        keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        searchQuery: { type: Type.STRING }
+                    }
+                }
+            }
+        }
+    });
+    
+    try {
+        const json = JSON.parse(response.text);
+        return Array.isArray(json) ? json : [];
+    } catch (e) {
+        console.error("Failed to parse visual analysis JSON", e);
+        return [];
+    }
 }

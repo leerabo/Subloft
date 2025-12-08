@@ -48,7 +48,29 @@ export interface ScriptLine {
   audioId?: string; // IndexedDB Reference
   isGenerating?: boolean;
   waveform?: number[];
+  style?: string; // Local override for tone/style
+  speed?: number; // Local override for speed
+  keywords?: string[]; // AI Highlighting
 }
+
+export interface StockItem {
+  id: string;
+  type: 'image' | 'video';
+  url: string;
+  thumb: string;
+  duration?: number; // For videos
+  label: string;
+  category: string;
+}
+
+export interface MotionConfig {
+    intro?: { type: TransitionType; duration: number };
+    outro?: { type: TransitionType; duration: number };
+    effect?: EffectType;
+}
+
+export type TransitionType = 'none' | 'fade' | 'slide_left' | 'slide_right' | 'slide_up' | 'slide_down' | 'zoom_in' | 'zoom_out' | 'pop';
+export type EffectType = 'none' | 'ken_burns' | 'pulse' | 'float' | 'shake';
 
 export interface BRollItem {
   id: string;
@@ -71,6 +93,8 @@ export interface BRollItem {
   fontColor?: string;
   backgroundColor?: string;
   backgroundOpacity?: number;
+  motion?: MotionConfig;
+  mediaStartOffset?: number; // Start offset for video playback (Razor tool)
 }
 
 export interface ProjectMetadata {
@@ -99,7 +123,7 @@ export interface ProjectState {
   musicFadeIn: number;
   musicFadeOut: number;
   audioDucking: boolean;
-  selectedItemId?: string | null;
+  selectedItemIds: string[]; // Multi-select support
   isLooping?: boolean;
 }
 

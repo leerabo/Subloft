@@ -58,6 +58,17 @@ export const storageService = {
       });
   },
 
+  async clearStorage(): Promise<void> {
+      await this.init();
+      return new Promise((resolve, reject) => {
+          const transaction = this.db!.transaction([STORE_NAME], 'readwrite');
+          const store = transaction.objectStore(STORE_NAME);
+          const request = store.clear();
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+      });
+  },
+
   async getStorageStats(): Promise<{ usage: number, count: number }> {
      await this.init();
      return new Promise((resolve) => {
@@ -67,22 +78,16 @@ export const storageService = {
          countReq.onsuccess = async () => {
              let usage = 0;
              if (navigator.storage && navigator.storage.estimate) {
-                 const estimate = await navigator.storage.estimate();
-                 usage = estimate.usage || 0;
+                 try {
+                     const estimate = await navigator.storage.estimate();
+                     usage = estimate.usage || 0;
+                 } catch (e) {
+                     console.warn('Storage estimate failed', e);
+                 }
              }
              resolve({ usage, count: countReq.result });
-         }
+         };
+         countReq.onerror = () => resolve({ usage: 0, count: 0 });
      });
-  },
-
-  async clearStorage(): Promise<void> {
-      await this.init();
-      return new Promise((resolve, reject) => {
-          const transaction = this.db!.transaction([STORE_NAME], 'readwrite');
-          const store = transaction.objectStore(STORE_NAME);
-          const req = store.clear();
-          req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error);
-      });
   }
 };

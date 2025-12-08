@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef, useLayoutEffect, useCallback } from 'react';
-import { Speaker, ScriptLine, Language, Theme } from '../types';
-import { AVAILABLE_VOICES, TRANSLATIONS, VOICE_STYLES } from '../constants';
+import { Speaker, ScriptLine, Language, Theme, GlobalSettings } from '../types';
+import { AVAILABLE_VOICES, TRANSLATIONS, VOICE_STYLES, CLONE_SAMPLE_TEXT } from '../constants';
 import { Icon } from './Icon';
 
 interface Props {
@@ -17,6 +17,7 @@ interface Props {
   lang: Language;
   theme: Theme;
   isGenerating: boolean;
+  globalSettings?: GlobalSettings;
 }
 
 const COLORS = ['#F87171', '#60A5FA', '#34D399', '#A78BFA', '#FBBF24', '#EC4899', '#F59E0B'];
@@ -33,7 +34,8 @@ export const ScriptEditor: React.FC<Props> = ({
     activeLineId,
     lang, 
     theme,
-    isGenerating
+    isGenerating,
+    globalSettings
 }) => {
   const t = TRANSLATIONS[lang].script;
   const [text, setText] = useState(initialScript);
@@ -47,6 +49,11 @@ export const ScriptEditor: React.FC<Props> = ({
   const [previewState, setPreviewState] = useState<{ voice: string, status: 'loading' | 'playing' } | null>(null);
   const previewCache = useRef<Map<string, AudioBuffer>>(new Map());
   const previewSourceRef = useRef<AudioBufferSourceNode | null>(null);
+
+  // Recording State
+  const [recordingSpeakerId, setRecordingSpeakerId] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   // Focus management for the visual editor
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
@@ -83,12 +90,27 @@ export const ScriptEditor: React.FC<Props> = ({
     }
   }, []);
 
+  // External State Sync & Auto-Parse (e.g. from Magic Write)
   useEffect(() => {
-    if (initialScript !== text) setText(initialScript);
-    if (initialSpeakers.length !== managedSpeakers.length) setManagedSpeakers(initialSpeakers);
+    const scriptChanged = initialScript !== text;
+    const speakersChanged = JSON.stringify(initialSpeakers) !== JSON.stringify(managedSpeakers);
+
+    if (scriptChanged || speakersChanged) {
+        const newText = initialScript;
+        const newSpeakers = initialSpeakers;
+        
+        setText(newText);
+        setManagedSpeakers(newSpeakers);
+        
+        // Force parse immediately to populate Smart Split
+        // This ensures Magic Write output is visualized instantly
+        if (scriptChanged) {
+            parseScript(newText, newSpeakers);
+        }
+    }
   }, [initialScript, initialSpeakers]);
 
-  // Real-time Parsing (Debounced) - Only runs if user edits the RAW textarea
+  // Real-time Parsing (Debounced) - Only runs if user edits the RAW textarea manually
   useEffect(() => {
       const timeout = setTimeout(() => {
           if (!isGenerating && document.activeElement === textareaRef.current) {
@@ -178,8 +200,15 @@ export const ScriptEditor: React.FC<Props> = ({
       }
   };
 
-  const handleVisualLineChange = (id: string, newText: string) => {
-      const updatedLines = parsedLines.map(l => l.id === id ? { ...l, text: newText, audioId: undefined } : l);
+  const handleLineUpdate = (id: string, updates: Partial<ScriptLine>) => {
+      // If we are updating text, we reset audioId. If changing style/speed, we should probably reset audioId too to force regen.
+      const shouldResetAudio = 'text' in updates || 'style' in updates || 'speed' in updates;
+      
+      const updatedLines = parsedLines.map(l => 
+          l.id === id 
+          ? { ...l, ...updates, ...(shouldResetAudio ? { audioId: undefined } : {}) } 
+          : l
+      );
       onUpdate(text, managedSpeakers, updatedLines);
   };
 
@@ -202,7 +231,9 @@ export const ScriptEditor: React.FC<Props> = ({
               speakerId: line.speakerId, 
               text: textAfter, 
               audioId: undefined,
-              isGenerating: false 
+              isGenerating: false,
+              style: line.style, // Inherit style
+              speed: line.speed  // Inherit speed
           };
 
           const newLines = [...parsedLines];
@@ -332,7 +363,9 @@ export const ScriptEditor: React.FC<Props> = ({
                 isGenerating: existingLine ? existingLine.isGenerating : false,
                 startTime: existingLine ? existingLine.startTime : undefined,
                 duration: existingLine ? existingLine.duration : undefined,
-                waveform: existingLine ? existingLine.waveform : undefined
+                waveform: existingLine ? existingLine.waveform : undefined,
+                style: existingLine ? existingLine.style : undefined, // Preserve style if exists
+                speed: existingLine ? existingLine.speed : undefined // Preserve speed if exists
             });
             generatedIds.push({ id: newId });
         });
@@ -410,6 +443,57 @@ export const ScriptEditor: React.FC<Props> = ({
           });
       };
       reader.readAsDataURL(file);
+  };
+
+  const startRecording = async (speakerId: string) => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Microphone not supported in this browser.");
+        return;
+    }
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mediaRecorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = mediaRecorder;
+        audioChunksRef.current = [];
+
+        mediaRecorder.ondataavailable = (event) => {
+            if (event.data.size > 0) {
+                audioChunksRef.current.push(event.data);
+            }
+        };
+
+        mediaRecorder.onstop = () => {
+            const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                const base64data = reader.result as string;
+                handleUpdateSpeaker(speakerId, {
+                    customVoice: { 
+                        source: 'record', 
+                        data: base64data, 
+                        mimeType: 'audio/webm',
+                        name: `Recording_${new Date().toLocaleTimeString()}`
+                    },
+                    voiceType: 'custom'
+                });
+            };
+            reader.readAsDataURL(audioBlob);
+            stream.getTracks().forEach(track => track.stop());
+        };
+
+        mediaRecorder.start();
+        setRecordingSpeakerId(speakerId);
+    } catch (err) {
+        console.error("Error accessing microphone:", err);
+        alert("Could not access microphone.");
+    }
+  };
+
+  const stopRecording = () => {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+          setRecordingSpeakerId(null);
+      }
   };
 
   const insertSpeakerTag = (name: string) => {
@@ -533,13 +617,59 @@ export const ScriptEditor: React.FC<Props> = ({
                                  <div id={`preview-line-${line.id}`} key={line.id} className={`flex items-start gap-3 p-3 group transition-all duration-300 ${isActive ? activeClass : subContainerClass}`} style={{ borderLeftWidth: '4px', borderLeftColor: speaker?.color || 'transparent' }}>
                                      <button onClick={() => onPlayLine(line.id)} disabled={!line.audioId} className={`w-6 h-6 mt-1 rounded-full flex items-center justify-center shrink-0 transition-all ${line.audioId ? (theme === 'light' ? 'bg-white border hover:bg-brand-50 text-brand-600' : 'bg-gray-800 hover:bg-gray-700 text-white') : 'opacity-20 cursor-not-allowed bg-gray-500/10'}`}><Icon name="Play" className="w-3 h-3 fill-current" /></button>
                                      <div className="flex-1 min-w-0 flex flex-col justify-center">
-                                         <div className="flex items-center gap-2 mb-1"><span className="text-[10px] font-bold uppercase tracking-wide opacity-80">{speaker?.name}</span>{!line.audioId && (<span className="text-[8px] bg-yellow-500/20 text-yellow-500 px-1 rounded-full">{t.pending}</span>)}</div>
+                                         <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                             <span className="text-[10px] font-bold uppercase tracking-wide opacity-80">{speaker?.name}</span>
+                                             
+                                             {/* Per-Line Tone Selector */}
+                                             {globalSettings?.engine === 'gemini' && (
+                                                <div className="relative group/tone flex items-center gap-1">
+                                                    <select 
+                                                        className={`text-[9px] rounded px-1.5 py-0.5 border outline-none appearance-none cursor-pointer transition-colors ${
+                                                            line.style 
+                                                                ? 'bg-brand-500/10 text-brand-500 border-brand-500/30' 
+                                                                : 'bg-transparent text-gray-500 border-transparent hover:border-gray-600 hover:bg-gray-500/10'
+                                                        }`}
+                                                        value={line.style || ''}
+                                                        onChange={(e) => handleLineUpdate(line.id, { style: e.target.value })}
+                                                        disabled={isGenerating}
+                                                        title="Override tone for this line"
+                                                    >
+                                                        <option value="">{lang === 'zh' ? '默认语气' : 'Default Tone'}</option>
+                                                        {VOICE_STYLES.filter(s => s.value !== '').map(s => (
+                                                            <option key={s.value} value={s.value}>{lang === 'zh' ? s.labelZh : s.label}</option>
+                                                        ))}
+                                                    </select>
+                                                    
+                                                    {/* Per-Line Speed Selector */}
+                                                    <select 
+                                                        className={`text-[9px] rounded px-1.5 py-0.5 border outline-none appearance-none cursor-pointer transition-colors ${
+                                                            line.speed 
+                                                                ? 'bg-blue-500/10 text-blue-500 border-blue-500/30' 
+                                                                : 'bg-transparent text-gray-500 border-transparent hover:border-gray-600 hover:bg-gray-500/10'
+                                                        }`}
+                                                        value={line.speed || ''}
+                                                        onChange={(e) => handleLineUpdate(line.id, { speed: e.target.value ? parseFloat(e.target.value) : undefined })}
+                                                        disabled={isGenerating}
+                                                        title="Override speed for this line"
+                                                    >
+                                                        <option value="">{lang === 'zh' ? '默认语速' : 'Def Speed'}</option>
+                                                        <option value="0.5">0.5x</option>
+                                                        <option value="0.75">0.75x</option>
+                                                        <option value="1.0">1.0x</option>
+                                                        <option value="1.25">1.25x</option>
+                                                        <option value="1.5">1.5x</option>
+                                                    </select>
+                                                </div>
+                                             )}
+
+                                             {!line.audioId && (<span className="text-[8px] bg-yellow-500/20 text-yellow-500 px-1 rounded-full">{t.pending}</span>)}
+                                         </div>
                                          <textarea 
                                              id={`editor-area-${line.id}`}
                                              rows={Math.max(1, Math.ceil(line.text.length / 40))}
                                              className={`w-full bg-transparent resize-none outline-none border-b border-transparent focus:border-brand-500/50 transition-colors text-sm leading-snug font-medium ${theme === 'light' ? 'text-gray-800' : 'text-gray-200'} ${line.isGenerating ? 'opacity-50' : ''}`}
                                              value={line.text}
-                                             onChange={(e) => handleVisualLineChange(line.id, e.target.value)}
+                                             onChange={(e) => handleLineUpdate(line.id, { text: e.target.value })}
                                              onKeyDown={(e) => handleVisualLineKeyDown(e, line)}
                                              onFocus={() => { setEditingLineId(line.id); onLineSelect(line.id); }}
                                              onBlur={() => setEditingLineId(null)}
@@ -592,15 +722,26 @@ export const ScriptEditor: React.FC<Props> = ({
                   <div className="space-y-2">
                       {speaker.voiceType === 'preset' ? (
                           <>
-                            <div className="flex items-center gap-2">
-                                <select className={`w-full text-xs rounded border px-2 py-1.5 ${theme === 'light' ? 'bg-white border-gray-300' : 'bg-gray-800 border-gray-700'}`} value={speaker.voice.voiceName} onChange={(e) => handleUpdateSpeaker(speaker.id, { voice: { ...speaker.voice, voiceName: e.target.value } })} disabled={isGenerating}>
-                                    {AVAILABLE_VOICES.map(v => (<option key={v.name} value={v.name}>{v.name} ({v.gender})</option>))}
-                                </select>
-                                <button onClick={() => handlePreviewClick(speaker.voice.voiceName)} disabled={isGenerating} className={`p-1.5 rounded ${theme === 'light' ? 'bg-gray-100' : 'bg-gray-800'} ${previewState?.voice === speaker.voice.voiceName ? 'text-brand-500' : ''}`}>
-                                    {previewState?.voice === speaker.voice.voiceName && previewState?.status === 'loading' ? <Icon name="Loader2" className="w-3 h-3 animate-spin"/> : <Icon name="Play" className="w-3 h-3"/>}
-                                </button>
-                            </div>
-                            {/* NEW: Speed & Style Controls */}
+                            {globalSettings?.engine === 'custom' ? (
+                                <input 
+                                    type="text" 
+                                    className={`w-full text-xs rounded border px-2 py-1.5 ${theme === 'light' ? 'bg-white border-gray-300' : 'bg-gray-800 border-gray-700'}`}
+                                    value={speaker.voice.voiceName}
+                                    onChange={(e) => handleUpdateSpeaker(speaker.id, { voice: { ...speaker.voice, voiceName: e.target.value } })}
+                                    placeholder="Enter Custom Voice ID"
+                                />
+                            ) : (
+                                <div className="flex items-center gap-2">
+                                    <select className={`w-full text-xs rounded border px-2 py-1.5 ${theme === 'light' ? 'bg-white border-gray-300' : 'bg-gray-800 border-gray-700'}`} value={speaker.voice.voiceName} onChange={(e) => handleUpdateSpeaker(speaker.id, { voice: { ...speaker.voice, voiceName: e.target.value } })} disabled={isGenerating}>
+                                        {AVAILABLE_VOICES.map(v => (<option key={v.name} value={v.name}>{v.name} ({v.gender})</option>))}
+                                    </select>
+                                    <button onClick={() => handlePreviewClick(speaker.voice.voiceName)} disabled={isGenerating} className={`p-1.5 rounded ${theme === 'light' ? 'bg-gray-100' : 'bg-gray-800'} ${previewState?.voice === speaker.voice.voiceName ? 'text-brand-500' : ''}`}>
+                                        {previewState?.voice === speaker.voice.voiceName && previewState?.status === 'loading' ? <Icon name="Loader2" className="w-3 h-3 animate-spin"/> : <Icon name="Play" className="w-3 h-3"/>}
+                                    </button>
+                                </div>
+                            )}
+
+                            {/* Speed & Style Controls */}
                             <div className="pt-2 border-t border-gray-500/10 space-y-2">
                                 <div className="flex items-center gap-2">
                                     <label className="text-[10px] opacity-60 w-8">{t.settings.speed}</label>
@@ -636,10 +777,57 @@ export const ScriptEditor: React.FC<Props> = ({
                           </>
                       ) : (
                           <div className={`p-2 rounded border text-xs ${theme === 'light' ? 'bg-white' : 'bg-black/20 border-gray-700'}`}>
-                              <div className="flex justify-between items-center">
-                                  <span className="opacity-60 truncate max-w-[80px]">{speaker.customVoice?.name || t.cloning.noSample}</span>
-                                  <label className="cursor-pointer hover:text-brand-500"><Icon name="Upload" className="w-3 h-3"/><input type="file" className="hidden" onChange={(e) => handleSpeakerFileUpload(speaker.id, e)} disabled={isGenerating}/></label>
+                              <div className="flex justify-between items-center mb-2">
+                                  <span className="opacity-60 truncate max-w-[120px] font-mono">
+                                      {speaker.customVoice?.name || t.cloning.noSample}
+                                  </span>
+                                  <div className="flex gap-1">
+                                      {recordingSpeakerId === speaker.id ? (
+                                          <button 
+                                              onClick={stopRecording}
+                                              className="p-1.5 rounded-full bg-red-500 text-white animate-pulse"
+                                              title={t.cloning.stop}
+                                          >
+                                              <Icon name="Square" className="w-3 h-3 fill-current"/>
+                                          </button>
+                                      ) : (
+                                          <>
+                                              <label className="cursor-pointer p-1.5 hover:text-brand-500 hover:bg-gray-500/10 rounded" title={t.cloning.upload}>
+                                                  <Icon name="Upload" className="w-3 h-3"/>
+                                                  <input type="file" accept="audio/*" className="hidden" onChange={(e) => handleSpeakerFileUpload(speaker.id, e)} disabled={isGenerating}/>
+                                              </label>
+                                              <button 
+                                                  onClick={() => startRecording(speaker.id)}
+                                                  className="p-1.5 hover:text-red-500 hover:bg-gray-500/10 rounded"
+                                                  title={t.cloning.record}
+                                                  disabled={isGenerating || !!recordingSpeakerId}
+                                              >
+                                                  <Icon name="Mic" className="w-3 h-3"/>
+                                              </button>
+                                          </>
+                                      )}
+                                  </div>
                               </div>
+                              
+                              {/* Recording Active UI */}
+                              {recordingSpeakerId === speaker.id && (
+                                  <div className="mb-2 p-2 bg-red-500/10 border border-red-500/20 rounded">
+                                      <div className="flex items-center gap-2 mb-1 text-red-500 font-bold text-[10px] uppercase">
+                                          <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></div>
+                                          {t.cloning.recording}
+                                      </div>
+                                      <p className="text-[10px] opacity-80 leading-relaxed italic">
+                                          {t.cloning.readText} "{lang === 'zh' ? CLONE_SAMPLE_TEXT.zh : CLONE_SAMPLE_TEXT.en}"
+                                      </p>
+                                  </div>
+                              )}
+
+                              {speaker.customVoice?.data && !recordingSpeakerId && (
+                                  <div className="flex items-center justify-between text-[10px] opacity-50 bg-black/10 rounded px-2 py-1">
+                                      <span className="truncate max-w-[100px]">{speaker.customVoice.mimeType}</span>
+                                      <span className="text-brand-500">Ready</span>
+                                  </div>
+                              )}
                           </div>
                       )}
                   </div>

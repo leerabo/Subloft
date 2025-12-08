@@ -25,6 +25,10 @@ export const ShortcutsModal: React.FC<Props> = ({ isOpen, onClose, theme, lang }
     { label: t.undo, keys: ['Ctrl', 'Z'] },
     { label: t.redo, keys: ['Ctrl', 'Y'] },
     { label: t.seek, keys: ['←', '→'] },
+    { label: t.split, keys: ['S'] },
+    { label: t.multiSelect, keys: ['Shift', 'Click'] },
+    { label: t.groupDrag, keys: ['Shift', 'Drag'] },
+    { label: t.snap, keys: ['Snap'] },
   ];
 
   return (
